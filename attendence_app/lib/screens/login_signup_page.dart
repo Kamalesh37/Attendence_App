@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
 import '../db/db_helper.dart';
-import 'admin_dashboard.dart';
+import '../db/face_api_service.dart';
 import 'user_dashboard.dart';
-import 'home_screen.dart';
+import 'admin_dashboard.dart';
 
 class LoginSignupPage extends StatefulWidget {
   const LoginSignupPage({super.key});
@@ -13,280 +15,241 @@ class LoginSignupPage extends StatefulWidget {
 
 class _LoginSignupPageState extends State<LoginSignupPage> {
   bool _isLogin = true;
-  bool _isLoading = false;
+  bool _isAdmin = false;
 
-  final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final dbHelper = DBHelper();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  final _name = TextEditingController();
 
-  Future<void> _handleAuth() async {
-    final name = _nameController.text.trim();
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
+  final DBHelper db = DBHelper();
+  final FaceApiService faceApi = FaceApiService();
+  final ImagePicker picker = ImagePicker();
 
-    if (email.isEmpty || password.isEmpty || (!_isLogin && name.isEmpty)) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please fill all required fields')),
-      );
+  XFile? _faceImage;
+  bool _loading = false;
+
+  // Camera (user only)
+  Future<void> _captureFromCamera() async {
+    final XFile? img = await picker.pickImage(
+      source: ImageSource.camera,
+      preferredCameraDevice: CameraDevice.front,
+    );
+    if (img != null) setState(() => _faceImage = img);
+  }
+
+  // Gallery (signup only)
+  Future<void> _pickFromGallery() async {
+    final XFile? img = await picker.pickImage(source: ImageSource.gallery);
+    if (img != null) setState(() => _faceImage = img);
+  }
+
+  Future<void> _submit() async {
+    if (!_isAdmin && _faceImage == null) {
+      _msg("Please capture or select your face");
       return;
     }
 
-    setState(() => _isLoading = true);
+    setState(() => _loading = true);
 
     try {
+      // 🔐 ADMIN LOGIN (NO SIGNUP)
+      if (_isAdmin) {
+        final admin = await db.getUser(
+          _email.text.trim(),
+          _password.text.trim(),
+        );
+
+        if (admin == null || admin['role'] != 'admin') {
+          _msg("Invalid admin credentials");
+          return;
+        }
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const AdminDashboard(),
+          ),
+        );
+        return;
+      }
+
+      // 👤 USER LOGIN
       if (_isLogin) {
-        // Login
-        final user = await dbHelper.getUser(email, password);
-        if (!mounted) return;
+        final user = await db.getUser(
+          _email.text.trim(),
+          _password.text.trim(),
+        );
 
-        if (user != null) {
-          final role = user['role'] ?? 'user';
-          final nextScreen = role == 'admin'
-              ? const AdminDashboard()
-              : UserDashboard(
-                  userId: user['id'], // pass required userId
-                  email: user['email'],
-                );
-
-          Navigator.pushReplacement(
-              context, MaterialPageRoute(builder: (_) => nextScreen));
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Invalid credentials')),
-          );
+        if (user == null) {
+          _msg("Invalid credentials");
+          return;
         }
-      } else {
-        // Signup
-        final exists = await dbHelper.emailExists(email);
-        if (!mounted) return;
 
-        if (exists) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Email already exists')),
-          );
-        } else {
-          await dbHelper.insertUser(
-            name: name,
-            email: email,
-            password: password,
-            role: "user",
-          );
+        final ok = await faceApi.verifyFace(
+          _email.text.trim(),
+          _faceImage!,
+        );
 
-          if (!mounted) return;
-
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Signup successful! Please login.')),
-          );
-
-          setState(() => _isLogin = true);
+        if (!ok) {
+          _msg("Face verification failed");
+          return;
         }
+
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => UserDashboard(
+              userId: user['id'],
+              email: user['email'],
+            ),
+          ),
+        );
+      }
+
+      // 🆕 USER SIGNUP
+      else {
+        await db.insertUser(
+          name: _name.text.trim(),
+          email: _email.text.trim(),
+          password: _password.text.trim(),
+        );
+
+        final enrolled = await faceApi.enrollFace(
+          _email.text.trim(),
+          _faceImage!,
+        );
+
+        if (!enrolled) {
+          _msg("Face enrollment failed");
+          return;
+        }
+
+        _msg("Signup successful. Please login.");
+        setState(() => _isLogin = true);
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
-      );
+      _msg("Error: $e");
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      setState(() => _loading = false);
     }
+  }
+
+  void _msg(String s) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(s)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-    final isTablet = size.width > 600;
-
-    final horizontalPadding = isTablet ? size.width * 0.2 : 24.0;
-    final iconSize = isTablet ? 120.0 : 80.0;
-    final fontSize = isTablet ? 32.0 : 26.0;
-    final smallTextSize = isTablet ? 20.0 : 16.0;
-
     return Scaffold(
-      body: Container(
-        width: double.infinity,
-        height: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFFE9E4F0), Color(0xFFD3CCE3)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
+      appBar: AppBar(
+        title: Text(
+          _isAdmin
+              ? "Admin Login"
+              : _isLogin
+                  ? "Face Login"
+                  : "Face Signup",
         ),
-        child: Stack(
-          children: [
-            // Decorative circles
-            Positioned(
-              top: -size.width * 0.2,
-              left: -size.width * 0.2,
-              child: Container(
-                height: size.width * 0.4,
-                width: size.width * 0.4,
-                decoration: BoxDecoration(
-                  color: Colors.deepPurple.withValues(alpha: 0.15),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: -size.width * 0.25,
-              right: -size.width * 0.25,
-              child: Container(
-                height: size.width * 0.5,
-                width: size.width * 0.5,
-                decoration: BoxDecoration(
-                  color: Colors.deepPurpleAccent.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              const SizedBox(height: 20),
 
-            // Home button
-            Positioned(
-              top: size.height * 0.05,
-              left: 16,
-              child: IconButton(
-                icon: const Icon(Icons.home_rounded,
-                    color: Colors.deepPurple, size: 30),
-                tooltip: "Return to Home",
+              // Face preview (users only)
+              if (!_isAdmin)
+                CircleAvatar(
+                  radius: 50,
+                  backgroundImage: _faceImage != null
+                      ? Image.network(_faceImage!.path).image
+                      : null,
+                ),
+
+              const SizedBox(height: 12),
+
+              // Camera button (users only)
+              if (!_isAdmin)
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.camera_alt),
+                  label: const Text("Capture from Camera"),
+                  onPressed: _captureFromCamera,
+                ),
+
+              // Gallery (signup only)
+              if (!_isAdmin && !_isLogin)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.photo_library),
+                  label: const Text("Select from Gallery"),
+                  onPressed: _pickFromGallery,
+                ),
+
+              if (!_isAdmin && !_isLogin)
+                TextField(
+                  controller: _name,
+                  decoration: const InputDecoration(labelText: "Name"),
+                ),
+
+              TextField(
+                controller: _email,
+                decoration: const InputDecoration(labelText: "Email"),
+              ),
+
+              TextField(
+                controller: _password,
+                decoration: const InputDecoration(labelText: "Password"),
+                obscureText: true,
+              ),
+
+              const SizedBox(height: 20),
+
+              ElevatedButton(
+                onPressed: _loading ? null : _submit,
+                child: _loading
+                    ? const CircularProgressIndicator()
+                    : Text(
+                        _isAdmin
+                            ? "Login as Admin"
+                            : _isLogin
+                                ? "Login"
+                                : "Signup",
+                      ),
+              ),
+
+              // ❌ SIGNUP TOGGLE HIDDEN FOR ADMIN
+              if (!_isAdmin)
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _isLogin = !_isLogin;
+                      _faceImage = null;
+                    });
+                  },
+                  child: Text(
+                    _isLogin ? "Create account" : "Already have an account",
+                  ),
+                ),
+
+              const Divider(height: 30),
+
+              // Switch between Admin ↔ User
+              TextButton.icon(
+                icon: const Icon(Icons.admin_panel_settings),
+                label: Text(
+                  _isAdmin ? "Switch to User Login" : "Admin Login",
+                ),
                 onPressed: () {
-                  if (mounted) {
-                    Navigator.pushReplacement(context,
-                        MaterialPageRoute(builder: (_) => const HomeScreen()));
-                  }
+                  setState(() {
+                    _isAdmin = !_isAdmin;
+                    _isLogin = true; // admin has no signup
+                    _faceImage = null;
+                  });
                 },
               ),
-            ),
-
-            // Main form
-            Center(
-              child: SingleChildScrollView(
-                padding: EdgeInsets.symmetric(
-                    horizontal: horizontalPadding, vertical: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          _isLogin ? "Login" : "Signup",
-                          style: TextStyle(
-                              fontSize: fontSize,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.deepPurple),
-                        ),
-                        Text(
-                          _isLogin ? "Welcome!" : "Create Account",
-                          style: TextStyle(
-                            fontSize: smallTextSize,
-                            color: Colors.deepPurpleAccent,
-                            fontStyle: FontStyle.italic,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 30),
-
-                    // Icon
-                    Center(
-                      child: Icon(
-                        _isLogin
-                            ? Icons.login_rounded
-                            : Icons.person_add_alt_1_rounded,
-                        size: iconSize,
-                        color: Colors.deepPurple,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Input fields
-                    if (!_isLogin)
-                      TextField(
-                        controller: _nameController,
-                        style: TextStyle(fontSize: smallTextSize),
-                        decoration: const InputDecoration(
-                          labelText: 'Full Name',
-                          prefixIcon: Icon(Icons.person),
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    if (!_isLogin) const SizedBox(height: 16),
-                    TextField(
-                      controller: _emailController,
-                      style: TextStyle(fontSize: smallTextSize),
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        prefixIcon: Icon(Icons.email),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      style: TextStyle(fontSize: smallTextSize),
-                      decoration: const InputDecoration(
-                        labelText: 'Password',
-                        prefixIcon: Icon(Icons.lock),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 30),
-
-                    // Auth button
-                    Center(
-                      child: SizedBox(
-                        width: isTablet ? size.width * 0.4 : double.infinity,
-                        child: ElevatedButton(
-                          onPressed: _isLoading ? null : _handleAuth,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.deepPurple,
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            elevation: 5,
-                          ),
-                          child: _isLoading
-                              ? const CircularProgressIndicator(
-                                  color: Colors.white)
-                              : Text(
-                                  _isLogin ? 'Login' : 'Signup',
-                                  style: TextStyle(
-                                    fontSize: smallTextSize + 2,
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Toggle login/signup
-                    Center(
-                      child: TextButton(
-                        onPressed: () => setState(() => _isLogin = !_isLogin),
-                        child: Text(
-                          _isLogin
-                              ? "Don't have an account? Sign up"
-                              : "Already have an account? Log in",
-                          style: TextStyle(
-                            fontSize: smallTextSize,
-                            color: Colors.deepPurple,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

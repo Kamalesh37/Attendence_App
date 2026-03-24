@@ -4,6 +4,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:animate_do/animate_do.dart';
+import '../widgets/attendance_pie_user.dart';
 
 class UserDashboard extends StatefulWidget {
   final int userId;
@@ -22,14 +23,15 @@ class UserDashboard extends StatefulWidget {
 class _UserDashboardState extends State<UserDashboard> {
   bool _canMarkAttendance = false;
   bool _isLoading = false;
-  String _statusMessage = '';
+  String _statusMessage = "Checking your location...";
 
-  // ✅ Office coordinates
-  static const double officeLat = 13.065488858069111;
-  static const double officeLng = 80.26984706882111;
+  static const double officeLat = 12.949629131538778;
+  static const double officeLng = 80.13805413068768;
 
-  // ✅ Backend URL
-  final String backendUrl = "http://10.77.10.43:5000/api/attendance/mark";
+  final String markUrl =
+      "http://192.168.29.133:5000/api/attendence/mark";
+  final String summaryUrl =
+      "http://192.168.29.133:5000/api/attendence/user-summary";
 
   @override
   void initState() {
@@ -37,259 +39,298 @@ class _UserDashboardState extends State<UserDashboard> {
     _checkDistance();
   }
 
+  /* ---------- SAFE INT PARSER ---------- */
+  int _toInt(dynamic v) {
+    if (v == null) return 0;
+    if (v is int) return v;
+    if (v is double) return v.toInt();
+    return int.tryParse(v.toString()) ?? 0;
+  }
+
+  void _msg(String s) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(s)));
+  }
+
+  /* ---------- LOCATION CHECK ---------- */
   Future<void> _checkDistance() async {
     setState(() => _isLoading = true);
-    bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
+
+    if (!await Geolocator.isLocationServiceEnabled()) {
       setState(() {
-        _statusMessage = '❌ Location services are disabled.';
+        _statusMessage = "❌ Location services disabled";
         _isLoading = false;
       });
       return;
     }
 
-    LocationPermission permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        setState(() {
-          _statusMessage = '❌ Location permission denied.';
-          _isLoading = false;
-        });
-        return;
-      }
     }
 
     if (permission == LocationPermission.deniedForever) {
       setState(() {
-        _statusMessage =
-            '❌ Location permission permanently denied. Enable from settings.';
+        _statusMessage = "❌ Location permission permanently denied";
         _isLoading = false;
       });
       return;
     }
 
-    try {
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.bestForNavigation,
-          distanceFilter: 1,
+    final pos = await Geolocator.getCurrentPosition();
+    final dist = Geolocator.distanceBetween(
+      pos.latitude,
+      pos.longitude,
+      officeLat,
+      officeLng,
+    );
+
+    setState(() {
+      _canMarkAttendance = dist <= 200;
+      _statusMessage = _canMarkAttendance
+          ? "✅ You are inside office range"
+          : "❌ You are ${dist.toStringAsFixed(1)}m away";
+      _isLoading = false;
+    });
+  }
+
+  /* ---------- QUICK OUT ---------- */
+  Future<String?> _askQuickOutReason() async {
+    final controller = TextEditingController();
+
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        title: const Text("Quick Out Detected"),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            hintText: "Enter reason",
+          ),
         ),
-      );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            onPressed: () =>
+                Navigator.pop(context, controller.text.trim()),
+            child: const Text("Submit"),
+          ),
+        ],
+      ),
+    );
+  }
 
-      final distanceInMeters = Geolocator.distanceBetween(
-        position.latitude,
-        position.longitude,
-        officeLat,
-        officeLng,
-      );
+  /* ---------- SEND ATTENDANCE ---------- */
+  Future<void> _sendAttendance({String? reason}) async {
+    final pos = await Geolocator.getCurrentPosition();
 
-      setState(() {
-        _canMarkAttendance = distanceInMeters <= 200.0;
-        _statusMessage = _canMarkAttendance
-            ? '✅ You are within 200 meters. You can mark attendance.'
-            : '❌ Too far from office (${distanceInMeters.toStringAsFixed(2)} m)';
-      });
-    } catch (e) {
-      setState(() => _statusMessage = '⚠️ Error getting location: $e');
-    } finally {
-      setState(() => _isLoading = false);
+    final res = await http.post(
+      Uri.parse(markUrl),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        "userId": widget.userId,
+        "latitude": pos.latitude,
+        "longitude": pos.longitude,
+        "quickOutReason": reason,
+      }),
+    );
+
+    if (res.statusCode != 200) {
+      _msg("Server error");
+      return;
     }
+
+    final data = jsonDecode(res.body);
+
+    if (data["quickOut"] == true && reason == null) {
+      final r = await _askQuickOutReason();
+      if (r == null || r.isEmpty) {
+        _msg("Reason required");
+        return;
+      }
+      await _sendAttendance(reason: r);
+      return;
+    }
+
+    setState(() {
+      _statusMessage = data["success"] == true
+          ? "✅ ${data["type"]} marked successfully"
+          : "❌ ${data["message"]}";
+    });
   }
 
   Future<void> _markAttendance() async {
     setState(() => _isLoading = true);
-
-    try {
-      final position = await Geolocator.getCurrentPosition();
-      final response = await http.post(
-        Uri.parse(backendUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'userId': widget.userId,
-          'latitude': position.latitude,
-          'longitude': position.longitude,
-        }),
-      );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        setState(() {
-          _statusMessage = data['success'] == true
-              ? '✅ Attendance marked successfully!'
-              : '❌ ${data['message'] ?? 'Failed to mark attendance'}';
-        });
-      } else {
-        setState(() =>
-            _statusMessage = '❌ Server error: ${response.statusCode}');
-      }
-    } catch (e) {
-      setState(() => _statusMessage = '⚠️ Error: $e');
-    } finally {
-      setState(() => _isLoading = false);
-    }
+    await _sendAttendance();
+    setState(() => _isLoading = false);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.deepPurple.shade50,
-      appBar: AppBar(
-        title: const Text('User Dashboard'),
-        backgroundColor: Colors.deepPurple,
-        elevation: 4,
+  /* ---------- SUMMARY ---------- */
+  Future<void> _showSummary() async {
+    final res =
+        await http.get(Uri.parse("$summaryUrl/${widget.userId}"));
+
+    if (res.statusCode != 200) {
+      _msg("Failed to load summary");
+      return;
+    }
+
+    final d = jsonDecode(res.body);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      body: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            children: [
-              // 🎠 Carousel Header
-              FadeInDown(
-                duration: const Duration(milliseconds: 600),
-                child: CarouselSlider(
-                  options: CarouselOptions(
-                    height: 180,
-                    autoPlay: true,
-                    enlargeCenterPage: true,
-                    viewportFraction: 0.9,
-                    autoPlayInterval: const Duration(seconds: 3),
-                  ),
-                  items: [
-                    _carouselCard(
-                      "📍 Smart Attendance",
-                      "Mark attendance automatically based on your location.",
-                      Colors.deepPurpleAccent,
-                    ),
-                    _carouselCard(
-                      "🕒 Real-time Tracking",
-                      "Stay within 200m to mark your attendance instantly.",
-                      Colors.purple,
-                    ),
-                    _carouselCard(
-                      "✅ Secure Records",
-                      "All attendance data is securely stored in the system.",
-                      Colors.indigo,
-                    ),
-                  ],
-                ),
-              ),
+      builder: (_) => SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            const Text(
+              "My Attendance Summary",
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 20),
 
-              const SizedBox(height: 30),
+            AttendancePieChart(
+              present: _toInt(d["present"]),
+              absent: _toInt(d["absent"]),
+              holidays: _toInt(d["holidays"]),
+              quickPending: _toInt(d["quickoutpending"]),
+            ),
 
-              // 🌈 Animated Status Message
-              FadeInUp(
-                duration: const Duration(milliseconds: 700),
-                child: Card(
-                  elevation: 4,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: LinearGradient(
-                        colors: _canMarkAttendance
-                            ? [Colors.green.shade300, Colors.green.shade600]
-                            : [Colors.red.shade300, Colors.red.shade600],
-                      ),
-                    ),
-                    child: Center(
-                      child: Text(
-                        _statusMessage,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 30),
-
-              // ✨ Buttons with animation
-              FadeInUp(
-                duration: const Duration(milliseconds: 800),
-                child: Column(
-                  children: [
-                    ElevatedButton.icon(
-                      onPressed:
-                          (_canMarkAttendance && !_isLoading) ? _markAttendance : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.deepPurple,
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 14, horizontal: 28),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        elevation: 4,
-                      ),
-                      icon: const Icon(Icons.check_circle_outline,
-                          color: Colors.white),
-                      label: _isLoading
-                          ? const CircularProgressIndicator(color: Colors.white)
-                          : const Text(
-                              'Mark Attendance',
-                              style: TextStyle(fontSize: 18, color: Colors.white),
-                            ),
-                    ),
-                    const SizedBox(height: 20),
-                    OutlinedButton.icon(
-                      onPressed: _checkDistance,
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: Colors.deepPurple),
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 12, horizontal: 24),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      icon: const Icon(Icons.refresh, color: Colors.deepPurple),
-                      label: const Text(
-                        'Refresh Location',
-                        style:
-                            TextStyle(fontSize: 16, color: Colors.deepPurple),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+            const SizedBox(height: 20),
+            _summaryRow("Total Days", _toInt(d["totaldays"])),
+            _summaryRow("Present", _toInt(d["present"])),
+            _summaryRow(
+                "Quick Out (Pending)", _toInt(d["quickoutpending"])),
+            _summaryRow(
+                "Quick Out (Approved)", _toInt(d["quickoutapproved"])),
+            _summaryRow("Holidays", _toInt(d["holidays"])),
+            _summaryRow("Absent", _toInt(d["absent"])),
+          ],
         ),
       ),
     );
   }
 
-  Widget _carouselCard(String title, String subtitle, Color color) {
+  Widget _summaryRow(String label, int value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label),
+          Text(value.toString(),
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  /* ---------- UI ---------- */
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.deepPurple.shade50,
+      appBar: AppBar(
+        title: const Text("User Dashboard"),
+        backgroundColor: Colors.deepPurple,
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            FadeInDown(
+              child: CarouselSlider(
+                options: CarouselOptions(
+                  height: 180,
+                  autoPlay: true,
+                  enlargeCenterPage: true,
+                ),
+                items: [
+                  _infoCard("📍 Location Based",
+                      "Attendance works only inside office"),
+                  _infoCard("🧑 Face Auth Ready",
+                      "Biometric login & verification"),
+                  _infoCard("🕒 Time Tracking",
+                      "IN / OUT automatically tracked"),
+                ],
+              ),
+            ),
+            const SizedBox(height: 30),
+            FadeInUp(child: _statusCard()),
+            const SizedBox(height: 30),
+            ElevatedButton.icon(
+              onPressed:
+                  (_canMarkAttendance && !_isLoading) ? _markAttendance : null,
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text("Mark Attendance"),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _checkDistance,
+              icon: const Icon(Icons.refresh),
+              label: const Text("Refresh Location"),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton.icon(
+              onPressed: _showSummary,
+              icon: const Icon(Icons.bar_chart),
+              label: const Text("View My Attendance Summary"),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statusCard() {
+    return Card(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          gradient: LinearGradient(
+            colors: _canMarkAttendance
+                ? [Colors.green.shade300, Colors.green.shade600]
+                : [Colors.red.shade300, Colors.red.shade600],
+          ),
+        ),
+        child: Text(
+          _statusMessage,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Colors.white, fontSize: 18),
+        ),
+      ),
+    );
+  }
+
+  Widget _infoCard(String title, String subtitle) {
     return Container(
-      width: double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 6),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         gradient: LinearGradient(
-          colors: [color.withValues(alpha: 0.8), color.withValues(alpha: 0.6)],
+          colors: [Colors.deepPurple.shade300, Colors.deepPurple.shade600],
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(20.0),
+        padding: const EdgeInsets.all(20),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Text(title,
-                style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.white)),
+                style: const TextStyle(fontSize: 22, color: Colors.white)),
             const SizedBox(height: 10),
             Text(subtitle,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 14, color: Colors.white70)),
+                style: const TextStyle(color: Colors.white70)),
           ],
         ),
       ),

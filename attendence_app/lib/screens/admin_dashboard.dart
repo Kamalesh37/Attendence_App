@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:fl_chart/fl_chart.dart'; // ✅ Add in pubspec.yaml
+
+import '../widgets/attendance_pie_chart.dart';
+import '../widgets/user_bar_chart.dart';
+import '../utils/pdf_downloader_factory.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -11,264 +14,256 @@ class AdminDashboard extends StatefulWidget {
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
-  bool _isLoading = false;
-  List<dynamic> attendanceData = [];
-  String currentMonth = "2025-10";
+  final String baseUrl = "http://192.168.29.133:5000/api/admin";
 
-  final Map<String, String> monthLabels = {
-    "2025-01": "January 2025",
-    "2025-02": "February 2025",
-    "2025-03": "March 2025",
-    "2025-04": "April 2025",
-    "2025-05": "May 2025",
-    "2025-06": "June 2025",
-    "2025-07": "July 2025",
-    "2025-08": "August 2025",
-    "2025-09": "September 2025",
-    "2025-10": "October 2025",
-    "2025-11": "November 2025",
-    "2025-12": "December 2025",
-  };
+  String selectedMonth =
+      "${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}";
 
-  @override
-  void initState() {
-    super.initState();
-    fetchMonthlySummary();
+  /* ================= MONTHLY SUMMARY ================= */
+
+  Future<List<dynamic>> _fetchMonthlySummary() async {
+    final res = await http.get(
+      Uri.parse("$baseUrl/summary/$selectedMonth"),
+    );
+
+    if (res.statusCode != 200) {
+      throw Exception("Failed to load summary");
+    }
+
+    return jsonDecode(res.body);
   }
 
-  Future<void> fetchMonthlySummary() async {
-    if (!mounted) return;
-    setState(() => _isLoading = true);
+  /* ================= PDF DOWNLOAD ================= */
+
+  Future<void> _downloadPdf(String month) async {
+    final url = "$baseUrl/export/pdf/$month";
 
     try {
-      final response = await http.get(
-        Uri.parse("http://10.77.10.43:5000/api/attendance/summary/$currentMonth"),
-      );
-
-      if (!mounted) return;
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        if (data["success"] == true && data["summary"] != null) {
-          setState(() => attendanceData = data["summary"]);
-        } else {
-          setState(() => attendanceData = []);
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text("No data available")),
-            );
-          }
-        }
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("Failed to load summary: ${response.statusCode}")),
-          );
-        }
-      }
+      final downloader = getDownloader(); // ✅ SAFE
+      await downloader.download(url, "attendance_$month.pdf");
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Error: $e")),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("PDF error: $e")),
+      );
     }
   }
 
+  /* ================= QUICK OUTS ================= */
+
+  Future<List<dynamic>> _fetchPendingQuickOuts() async {
+    final res = await http.get(Uri.parse("$baseUrl/quick-outs"));
+
+    if (res.statusCode != 200) {
+      throw Exception("Failed to load quick outs");
+    }
+
+    return jsonDecode(res.body);
+  }
+
+  Future<void> _approveQuickOut(int attendanceId, bool approve) async {
+    await http.post(
+      Uri.parse("$baseUrl/approve"),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        "attendanceId": attendanceId,
+        "approve": approve,
+      }),
+    );
+
+    if (mounted) setState(() {});
+  }
+
+  /* ================= HOLIDAY ================= */
+
+  Future<void> _addHoliday() async {
+    final controller = TextEditingController();
+
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text("Add Holiday"),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(hintText: "YYYY-MM-DD"),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel"),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text("Add"),
+          ),
+        ],
+      ),
+    );
+
+    if (picked == null || picked.isEmpty) return;
+
+    await http.post(
+      Uri.parse("$baseUrl/holiday"),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({"date": picked}),
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Holiday added")),
+    );
+  }
+
+  /* ================= UI ================= */
+
   @override
   Widget build(BuildContext context) {
-    final isSmall = MediaQuery.of(context).size.width < 800;
-
     return Scaffold(
       appBar: AppBar(
         title: const Text("Admin Dashboard"),
         backgroundColor: Colors.deepPurple,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.picture_as_pdf),
+            tooltip: "Download Monthly PDF",
+            onPressed: () => _downloadPdf(selectedMonth),
+          ),
+          IconButton(
+            icon: const Icon(Icons.event),
+            tooltip: "Add Holiday",
+            onPressed: _addHoliday,
+          ),
+        ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
+      body: DefaultTabController(
+        length: 2,
         child: Column(
-          children: [
-            // ✅ Month Picker Dropdown
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  "Select Month:",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                ),
-                DropdownButton<String>(
-                  value: currentMonth,
-                  items: monthLabels.entries.map((entry) {
-                    return DropdownMenuItem<String>(
-                      value: entry.key,
-                      child: Text(entry.value),
-                    );
-                  }).toList(),
-                  onChanged: (value) {
-                    if (value != null) {
-                      setState(() => currentMonth = value);
-                      fetchMonthlySummary(); // ✅ Auto-refresh
-                    }
-                  },
-                ),
+          children: const [
+            TabBar(
+              tabs: [
+                Tab(text: "Monthly Summary"),
+                Tab(text: "Quick Out Approvals"),
               ],
             ),
-            const SizedBox(height: 16),
-
-            // ✅ Responsive layout — Row for wide screens, Column for small screens
             Expanded(
-              child: isSmall
-                  ? Column(
-                      children: [
-                        Expanded(flex: 3, child: _buildChartSection()),
-                        const SizedBox(height: 16),
-                        Expanded(flex: 4, child: _buildTableSection()),
-                      ],
-                    )
-                  : Row(
-                      children: [
-                        // Chart section (left)
-                        Expanded(flex: 3, child: _buildChartSection()),
-
-                        const SizedBox(width: 24),
-
-                        // Scrollable Table section (right)
-                        Expanded(flex: 5, child: _buildTableSection()),
-                      ],
-                    ),
+              child: TabBarView(
+                children: [
+                  _MonthlySummaryTab(),
+                  _QuickOutTab(),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  /// ✅ Chart Widget
-  Widget _buildChartSection() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.deepPurple.shade50,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: attendanceData.isEmpty
-          ? const Center(child: Text("No chart data"))
-          : SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: attendanceData.length * 80.0,
-                child: BarChart(
-                  BarChartData(
-                    borderData: FlBorderData(show: false),
-                    gridData: FlGridData(show: false),
-                    titlesData: FlTitlesData(
-                      leftTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                          showTitles: true,
-                          reservedSize: 40,
-                          getTitlesWidget: (value, meta) =>
-                              Text("${value.toInt()}%"),
-                        ),
-                      ),
-                      bottomTitles: AxisTitles(
-                        sideTitles: SideTitles(
-                          showTitles: true,
-                          getTitlesWidget: (value, meta) {
-                            int index = value.toInt();
-                            if (index < 0 || index >= attendanceData.length) {
-                              return const SizedBox();
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.only(top: 4.0),
-                              child: Text(
-                                attendanceData[index]["name"].toString(),
-                                style: const TextStyle(fontSize: 10),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                    barGroups: List.generate(attendanceData.length, (index) {
-                      final user = attendanceData[index];
-                      final double percent = double.tryParse(
-                              user["attendancePercent"].toString()) ??
-                          0.0;
-                      return BarChartGroupData(
-                        x: index,
-                        barRods: [
-                          BarChartRodData(
-                            toY: percent,
-                            color: Colors.deepPurple,
-                            width: 16,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ],
-                      );
-                    }),
-                  ),
-                ),
+/* ================= MONTHLY SUMMARY TAB ================= */
+
+class _MonthlySummaryTab extends StatelessWidget {
+  const _MonthlySummaryTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.findAncestorStateOfType<_AdminDashboardState>()!;
+
+    return FutureBuilder(
+      future: state._fetchMonthlySummary(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final list = snapshot.data as List;
+
+        int present = 0;
+        int quickPending = 0;
+
+        for (final row in list) {
+          present += (row["present"] ?? 0) as int;
+          quickPending += (row["quick_pending"] ?? 0) as int;
+        }
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              AttendancePieChart(
+                present: present,
+                absent: 0,
+                quickPending: quickPending,
+                quickApproved: 0,
               ),
-            ),
+              const SizedBox(height: 30),
+              const Text(
+                "Employee Presence",
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+              UserBarChart(data: list),
+            ],
+          ),
+        );
+      },
     );
   }
+}
 
-  /// ✅ Table Widget
-  Widget _buildTableSection() {
-    if (_isLoading) return const Center(child: CircularProgressIndicator());
-    if (attendanceData.isEmpty) return const Center(child: Text("No data available"));
+/* ================= QUICK OUT TAB ================= */
 
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.deepPurple.shade50,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      padding: const EdgeInsets.all(8),
-      child: Scrollbar(
-        thumbVisibility: true,
-        child: SingleChildScrollView(
-          scrollDirection: Axis.vertical,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columnSpacing: 20,
-              dataRowMinHeight: 48,
-              dataRowMaxHeight: 56,
-              headingRowColor:
-                  WidgetStateProperty.all(Colors.deepPurple.shade100),
-              columns: const [
-                DataColumn(label: Text("User ID")),
-                DataColumn(label: Text("Name")),
-                DataColumn(label: Text("Email")),
-                DataColumn(label: Text("Total Days")),
-                DataColumn(label: Text("Attended")),
-                DataColumn(label: Text("Attendance %")),
-              ],
-              rows: attendanceData.map((user) {
-                return DataRow(cells: [
-                  DataCell(Text(user["userId"].toString())),
-                  DataCell(SizedBox(
-                    width: 120,
-                    child: Text(user["name"] ?? "",
-                        overflow: TextOverflow.ellipsis),
-                  )),
-                  DataCell(SizedBox(
-                    width: 200,
-                    child: Text(user["email"] ?? "",
-                        overflow: TextOverflow.ellipsis),
-                  )),
-                  DataCell(Text(user["totalWorkingDays"].toString())),
-                  DataCell(Text(user["attendedDays"].toString())),
-                  DataCell(Text("${user["attendancePercent"]}%")),
-                ]);
-              }).toList(),
-            ),
-          ),
-        ),
-      ),
+class _QuickOutTab extends StatelessWidget {
+  const _QuickOutTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.findAncestorStateOfType<_AdminDashboardState>()!;
+
+    return FutureBuilder(
+      future: state._fetchPendingQuickOuts(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final list = snapshot.data as List;
+
+        if (list.isEmpty) {
+          return const Center(child: Text("No pending quick outs 🎉"));
+        }
+
+        return ListView.builder(
+          itemCount: list.length,
+          itemBuilder: (_, i) {
+            final row = list[i];
+
+            return Card(
+              margin: const EdgeInsets.all(8),
+              child: ListTile(
+                title: Text(row["name"]),
+                subtitle: Text(
+                  "Date: ${row["date"]}\nReason: ${row["quick_out_reason"]}",
+                ),
+                trailing: Wrap(
+                  spacing: 8,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.check, color: Colors.green),
+                      onPressed: () =>
+                          state._approveQuickOut(row["id"], true),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, color: Colors.red),
+                      onPressed: () =>
+                          state._approveQuickOut(row["id"], false),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
