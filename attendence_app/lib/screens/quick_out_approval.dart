@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 
 class QuickOutApprovalPage extends StatefulWidget {
   const QuickOutApprovalPage({super.key});
@@ -10,7 +11,7 @@ class QuickOutApprovalPage extends StatefulWidget {
 }
 
 class _QuickOutApprovalPageState extends State<QuickOutApprovalPage> {
-  final String baseUrl = "http://192.168.29.133:5000/api/admin";
+  final String baseUrl = "${ApiConfig.baseUrl}/api/admin";
   bool _loading = true;
   List<dynamic> _requests = [];
 

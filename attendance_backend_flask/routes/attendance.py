@@ -3,11 +3,13 @@ from flask_cors import cross_origin
 from db import get_db
 from datetime import datetime, timedelta
 import math
+import os
 
 attendance_bp = Blueprint("attendance", __name__)
 
-OFFICE_LAT = 12.949629131538778
-OFFICE_LNG = 80.13805413068768
+OFFICE_LAT = float(os.environ.get("OFFICE_LAT", 12.949629131538778))
+OFFICE_LNG = float(os.environ.get("OFFICE_LNG", 80.13805413068768))
+OFFICE_RADIUS_METERS = float(os.environ.get("OFFICE_RADIUS_METERS", 200))
 
 
 def distance(lat1, lon1, lat2, lon2):
@@ -35,7 +37,7 @@ def mark():
     lng = data["longitude"]
     reason = data.get("quickOutReason")
 
-    if distance(lat, lng, OFFICE_LAT, OFFICE_LNG) > 200:
+    if distance(lat, lng, OFFICE_LAT, OFFICE_LNG) > OFFICE_RADIUS_METERS:
         return jsonify({"success": False, "message": "Out of office range"})
 
     db = get_db()

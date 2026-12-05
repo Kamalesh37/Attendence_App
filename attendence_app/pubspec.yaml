@@ -46,8 +46,8 @@ dependencies:
   shared_preferences: ^2.3.2  # ✅ (use latest version)
   intl: ^0.20.2  # <-- add this lineattendence
   image_picker: ^1.2.0
-  google_ml_kit: ^0.20.0
   geolocator: ^14.0.2   # optional (if you want office proximity by GPS)
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/attendance_summary.dart';
+import '../config/api_config.dart';
 
 class AdminService {
-  final String baseUrl = "http://yourserver.com/api/admin";
+  final String baseUrl = "${ApiConfig.baseUrl}/api/admin";
 
   Future<List<AttendanceSummary>> fetchAttendanceSummary(int month, int year) async {
     final url = Uri.parse('$baseUrl/attendance-summary/$month/$year');

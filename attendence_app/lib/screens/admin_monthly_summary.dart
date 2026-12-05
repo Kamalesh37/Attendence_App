@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 
 class AdminMonthlySummaryPage extends StatelessWidget {
   const AdminMonthlySummaryPage({super.key});
 
   Future<List<dynamic>> fetch(String month) async {
     final res = await http.get(
-      Uri.parse("http://192.168.29.133:5000/api/admin/summary/$month"),
+      Uri.parse("${ApiConfig.baseUrl}/api/admin/summary/$month"),
     );
     return jsonDecode(res.body);
   }

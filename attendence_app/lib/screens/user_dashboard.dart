@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:animate_do/animate_do.dart';
 import '../widgets/attendance_pie_user.dart';
+import '../config/api_config.dart';
 
 class UserDashboard extends StatefulWidget {
   final int userId;
@@ -29,9 +30,9 @@ class _UserDashboardState extends State<UserDashboard> {
   static const double officeLng = 80.13805413068768;
 
   final String markUrl =
-      "http://192.168.29.133:5000/api/attendence/mark";
+      "${ApiConfig.baseUrl}/api/attendence/mark";
   final String summaryUrl =
-      "http://192.168.29.133:5000/api/attendence/user-summary";
+      "${ApiConfig.baseUrl}/api/attendence/user-summary";
 
   @override
   void initState() {
@@ -69,29 +70,42 @@ class _UserDashboardState extends State<UserDashboard> {
       permission = await Geolocator.requestPermission();
     }
 
-    if (permission == LocationPermission.deniedForever) {
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
       setState(() {
-        _statusMessage = "❌ Location permission permanently denied";
+        _statusMessage = permission == LocationPermission.deniedForever
+            ? "❌ Location permission permanently denied"
+            : "❌ Location permission denied";
         _isLoading = false;
       });
       return;
     }
 
-    final pos = await Geolocator.getCurrentPosition();
-    final dist = Geolocator.distanceBetween(
-      pos.latitude,
-      pos.longitude,
-      officeLat,
-      officeLng,
-    );
+    try {
+      final pos = await Geolocator.getCurrentPosition();
+      final dist = Geolocator.distanceBetween(
+        pos.latitude,
+        pos.longitude,
+        officeLat,
+        officeLng,
+      );
 
-    setState(() {
-      _canMarkAttendance = dist <= 200;
-      _statusMessage = _canMarkAttendance
-          ? "✅ You are inside office range"
-          : "❌ You are ${dist.toStringAsFixed(1)}m away";
-      _isLoading = false;
-    });
+      if (!mounted) return;
+      setState(() {
+        _canMarkAttendance = dist <= 200;
+        _statusMessage = _canMarkAttendance
+            ? "✅ You are inside office range"
+            : "❌ You are ${dist.toStringAsFixed(1)}m away";
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _canMarkAttendance = false;
+        _statusMessage = "❌ Unable to get location: $e";
+        _isLoading = false;
+      });
+    }
   }
 
   /* ---------- QUICK OUT ---------- */
@@ -126,47 +140,55 @@ class _UserDashboardState extends State<UserDashboard> {
 
   /* ---------- SEND ATTENDANCE ---------- */
   Future<void> _sendAttendance({String? reason}) async {
-    final pos = await Geolocator.getCurrentPosition();
+    try {
+      final pos = await Geolocator.getCurrentPosition();
 
-    final res = await http.post(
-      Uri.parse(markUrl),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        "userId": widget.userId,
-        "latitude": pos.latitude,
-        "longitude": pos.longitude,
-        "quickOutReason": reason,
-      }),
-    );
+      final res = await http.post(
+        Uri.parse(markUrl),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          "userId": widget.userId,
+          "latitude": pos.latitude,
+          "longitude": pos.longitude,
+          "quickOutReason": reason,
+        }),
+      );
 
-    if (res.statusCode != 200) {
-      _msg("Server error");
-      return;
-    }
-
-    final data = jsonDecode(res.body);
-
-    if (data["quickOut"] == true && reason == null) {
-      final r = await _askQuickOutReason();
-      if (r == null || r.isEmpty) {
-        _msg("Reason required");
+      if (res.statusCode != 200) {
+        _msg("Server error");
         return;
       }
-      await _sendAttendance(reason: r);
-      return;
-    }
 
-    setState(() {
-      _statusMessage = data["success"] == true
-          ? "✅ ${data["type"]} marked successfully"
-          : "❌ ${data["message"]}";
-    });
+      final data = jsonDecode(res.body);
+
+      if (data["quickOut"] == true && reason == null) {
+        final r = await _askQuickOutReason();
+        if (r == null || r.isEmpty) {
+          _msg("Reason required");
+          return;
+        }
+        await _sendAttendance(reason: r);
+        return;
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = data["success"] == true
+            ? "✅ ${data["type"]} marked successfully"
+            : "❌ ${data["message"]}";
+      });
+    } catch (e) {
+      if (mounted) _msg("Failed to mark attendance: $e");
+    }
   }
 
   Future<void> _markAttendance() async {
     setState(() => _isLoading = true);
-    await _sendAttendance();
-    setState(() => _isLoading = false);
+    try {
+      await _sendAttendance();
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   /* ---------- SUMMARY ---------- */
@@ -181,6 +203,7 @@ class _UserDashboardState extends State<UserDashboard> {
 
     final d = jsonDecode(res.body);
 
+    if (!mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,

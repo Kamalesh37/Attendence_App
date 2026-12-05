@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../widgets/attendance_pie_chart.dart';
 import '../widgets/user_bar_chart.dart';
 import '../utils/pdf_downloader_factory.dart';
+import '../config/api_config.dart';
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -14,7 +15,7 @@ class AdminDashboard extends StatefulWidget {
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
-  final String baseUrl = "http://192.168.29.133:5000/api/admin";
+  final String baseUrl = "${ApiConfig.baseUrl}/api/admin";
 
   String selectedMonth =
       "${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}";

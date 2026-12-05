@@ -3,9 +3,18 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>We need camera to capture face for attendance</string>
+	<string>We need camera access to capture your face for attendance</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>We need photo library access to select a face photo during signup</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Used to verify office proximity (optional)</string>
+	<string>We need your location to verify you are within office range when marking attendance</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -26,6 +27,7 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
   final ImagePicker picker = ImagePicker();
 
   XFile? _faceImage;
+  Uint8List? _faceBytes;
   bool _loading = false;
 
   // Camera (user only)
@@ -33,17 +35,53 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
     final XFile? img = await picker.pickImage(
       source: ImageSource.camera,
       preferredCameraDevice: CameraDevice.front,
+      maxWidth: 640,
+      maxHeight: 640,
+      imageQuality: 80,
     );
-    if (img != null) setState(() => _faceImage = img);
+    if (img != null) {
+      final bytes = await img.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _faceImage = img;
+        _faceBytes = bytes;
+      });
+    }
   }
 
   // Gallery (signup only)
   Future<void> _pickFromGallery() async {
-    final XFile? img = await picker.pickImage(source: ImageSource.gallery);
-    if (img != null) setState(() => _faceImage = img);
+    final XFile? img = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 640,
+      maxHeight: 640,
+      imageQuality: 80,
+    );
+    if (img != null) {
+      final bytes = await img.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _faceImage = img;
+        _faceBytes = bytes;
+      });
+    }
   }
 
   Future<void> _submit() async {
+    final email = _email.text.trim();
+    final password = _password.text.trim();
+    final name = _name.text.trim();
+
+    if (!_isAdmin && !_isLogin && name.isEmpty) {
+      _msg("Please enter your name");
+      return;
+    }
+
+    if (email.isEmpty || password.isEmpty) {
+      _msg("Please enter email and password");
+      return;
+    }
+
     if (!_isAdmin && _faceImage == null) {
       _msg("Please capture or select your face");
       return;
@@ -54,16 +92,14 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
     try {
       // 🔐 ADMIN LOGIN (NO SIGNUP)
       if (_isAdmin) {
-        final admin = await db.getUser(
-          _email.text.trim(),
-          _password.text.trim(),
-        );
+        final admin = await db.getUser(email, password);
 
         if (admin == null || admin['role'] != 'admin') {
           _msg("Invalid admin credentials");
           return;
         }
 
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
@@ -75,26 +111,21 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
 
       // 👤 USER LOGIN
       if (_isLogin) {
-        final user = await db.getUser(
-          _email.text.trim(),
-          _password.text.trim(),
-        );
+        final user = await db.getUser(email, password);
 
         if (user == null) {
           _msg("Invalid credentials");
           return;
         }
 
-        final ok = await faceApi.verifyFace(
-          _email.text.trim(),
-          _faceImage!,
-        );
+        final ok = await faceApi.verifyFace(email, _faceImage!);
 
         if (!ok) {
           _msg("Face verification failed");
           return;
         }
 
+        if (!mounted) return;
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(
@@ -109,15 +140,12 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
       // 🆕 USER SIGNUP
       else {
         await db.insertUser(
-          name: _name.text.trim(),
-          email: _email.text.trim(),
-          password: _password.text.trim(),
+          name: name,
+          email: email,
+          password: password,
         );
 
-        final enrolled = await faceApi.enrollFace(
-          _email.text.trim(),
-          _faceImage!,
-        );
+        final enrolled = await faceApi.enrollFace(email, _faceImage!);
 
         if (!enrolled) {
           _msg("Face enrollment failed");
@@ -130,7 +158,7 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
     } catch (e) {
       _msg("Error: $e");
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
@@ -163,9 +191,8 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
               if (!_isAdmin)
                 CircleAvatar(
                   radius: 50,
-                  backgroundImage: _faceImage != null
-                      ? Image.network(_faceImage!.path).image
-                      : null,
+                  backgroundImage:
+                      _faceBytes != null ? MemoryImage(_faceBytes!) : null,
                 ),
 
               const SizedBox(height: 12),
@@ -225,6 +252,7 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
                     setState(() {
                       _isLogin = !_isLogin;
                       _faceImage = null;
+                      _faceBytes = null;
                     });
                   },
                   child: Text(
@@ -245,6 +273,7 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
                     _isAdmin = !_isAdmin;
                     _isLogin = true; // admin has no signup
                     _faceImage = null;
+                    _faceBytes = null;
                   });
                 },
               ),

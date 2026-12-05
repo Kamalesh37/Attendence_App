@@ -28,7 +28,7 @@ class AttendanceCalendar extends StatelessWidget {
 
             return Container(
               decoration: BoxDecoration(
-                color: color.withOpacity(0.6),
+                color: color.withValues(alpha: 0.6),
                 shape: BoxShape.circle,
               ),
               child: Center(child: Text("${day.day}")),
