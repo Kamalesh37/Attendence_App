@@ -133,6 +133,28 @@ cd Attendence_App
     The API will listen on `http://0.0.0.0:5000`.
     > On startup, `init_db()` creates missing PostgreSQL tables automatically and `start_background_warmup()` downloads/loads the lightweight OpenCV **YuNet** + **SFace** ONNX models (~37 MB on disk, ~175 MB total RAM).
 
+### Running with Docker Desktop + Nginx + Supabase
+
+1. Set your Supabase database password in `attendance_backend_flask/.env` (copy from [`.env.example`](attendance_backend_flask/.env.example)):
+
+   ```env
+   DB_HOST=aws-1-ap-northeast-1.pooler.supabase.com
+   DB_PORT=5432
+   DB_NAME=postgres
+   DB_USER=postgres.jvxhhmyjljdkucngexrh
+   DB_PASSWORD=YOUR_SUPABASE_DB_PASSWORD
+   DB_SSLMODE=require
+   ```
+
+2. Make sure **Docker Desktop** is running, then build and start Nginx + Flask:
+
+   ```bash
+   cd attendance_backend_flask
+   docker compose up -d --build
+   ```
+
+3. Verify the stack through Nginx (`http://localhost:5000/health` returns `{"status": "ok"}`). Nginx proxies port `5000` → `backend:5000`, and `backend` connects to Supabase over SSL (`DB_SSLMODE=require`).
+
 ---
 
 ## 4. Flutter App Setup & Initialization (`attendence_app`)
