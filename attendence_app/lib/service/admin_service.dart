@@ -4,7 +4,7 @@ import '../models/attendance_summary.dart';
 import '../config/api_config.dart';
 
 class AdminService {
-  final String baseUrl = "${ApiConfig.baseUrl}/api/admin";
+  String get baseUrl => "${ApiConfig.baseUrl}/api/admin";
 
   Future<List<AttendanceSummary>> fetchAttendanceSummary(int month, int year) async {
     final url = Uri.parse('$baseUrl/attendance-summary/$month/$year');

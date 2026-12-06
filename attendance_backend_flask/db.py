@@ -58,7 +58,7 @@ def init_db():
                     out_time TIMESTAMP,
                     latitude DOUBLE PRECISION,
                     longitude DOUBLE PRECISION,
-                    date DATE NOT NULL DEFAULT CURRENT_DATE,
+                    date DATE DEFAULT CURRENT_DATE,
                     status TEXT,
                     quick_out_reason TEXT,
                     admin_approved BOOLEAN DEFAULT FALSE

@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'config/api_config.dart';
 import 'screens/home_screen.dart';
 import 'screens/admin_dashboard.dart'; // 👈 import admin dashboard
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ApiConfig.init();
   runApp(const MyApp());
 }
 

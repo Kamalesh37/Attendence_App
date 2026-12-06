@@ -15,7 +15,7 @@ class AdminDashboard extends StatefulWidget {
 }
 
 class _AdminDashboardState extends State<AdminDashboard> {
-  final String baseUrl = "${ApiConfig.baseUrl}/api/admin";
+  String get baseUrl => "${ApiConfig.baseUrl}/api/admin";
 
   String selectedMonth =
       "${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}";

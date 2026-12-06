@@ -3,8 +3,8 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 
 class DBHelper {
-  static const String baseUrl = "${ApiConfig.baseUrl}/api/users/";
-  static const String attendanceUrl = "${ApiConfig.baseUrl}/api/attendence/";
+  static String get baseUrl => "${ApiConfig.baseUrl}/api/users/";
+  static String get attendanceUrl => "${ApiConfig.baseUrl}/api/attendence/";
 
   Future<Map<String, dynamic>> insertUser({
     required String name,

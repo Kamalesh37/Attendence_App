@@ -29,10 +29,8 @@ class _UserDashboardState extends State<UserDashboard> {
   static const double officeLat = 12.949629131538778;
   static const double officeLng = 80.13805413068768;
 
-  final String markUrl =
-      "${ApiConfig.baseUrl}/api/attendence/mark";
-  final String summaryUrl =
-      "${ApiConfig.baseUrl}/api/attendence/user-summary";
+  String get markUrl => "${ApiConfig.baseUrl}/api/attendence/mark";
+  String get summaryUrl => "${ApiConfig.baseUrl}/api/attendence/user-summary";
 
   @override
   void initState() {

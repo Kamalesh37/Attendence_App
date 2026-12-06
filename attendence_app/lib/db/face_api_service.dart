@@ -4,8 +4,8 @@ import 'package:image_picker/image_picker.dart';
 import '../config/api_config.dart';
 
 class FaceApiService {
-  static const String enrollUrl = "${ApiConfig.baseUrl}/api/face/enroll/";
-  static const String verifyUrl = "${ApiConfig.baseUrl}/api/face/verify/";
+  static String get enrollUrl => "${ApiConfig.baseUrl}/api/face/enroll/";
+  static String get verifyUrl => "${ApiConfig.baseUrl}/api/face/verify/";
 
   Future<Map<String, dynamic>> _postFace(
     String url,

@@ -166,10 +166,11 @@ cd Attendence_App
    flutter pub get
    ```
 
-2. Configure the backend URL in [`attendence_app/lib/config/api_config.dart`](attendence_app/lib/config/api_config.dart) (`ApiConfig.baseUrl`, default `http://192.168.1.2:5000`), or override it at runtime with `--dart-define=API_BASE_URL=...`:
-   - **Physical phone on same Wi-Fi:** `flutter run` *(uses `http://192.168.1.2:5000`)*
-   - **Android Emulator:** `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000`
-   - **Web / Windows / iOS Simulator:** `flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5000`
+2. Configure the backend URL:
+   - On startup, [`attendence_app/lib/config/api_config.dart`](attendence_app/lib/config/api_config.dart) (`ApiConfig.init()`) automatically fetches `api_url` from [`config.json`](config.json) on GitHub (`https://raw.githubusercontent.com/Kamalesh37/Attendence_App/main/config.json`) and caches it locally, so updating `config.json` on GitHub updates the app's Quick Tunnel URL without rebuilding the APK.
+   - You can also override `CONFIG_URL` or `API_BASE_URL` via `--dart-define`:
+     - **Android Emulator:** `flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000`
+     - **Web / Windows / iOS Simulator:** `flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:5000`
    *(Also update `officeLat` and `officeLng` in `attendence_app/lib/screens/user_dashboard.dart` to match the backend.)*
 
 3. Ensure a device/emulator is connected and run the app (e.g. `flutter run`).

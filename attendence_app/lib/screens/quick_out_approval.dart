@@ -11,7 +11,7 @@ class QuickOutApprovalPage extends StatefulWidget {
 }
 
 class _QuickOutApprovalPageState extends State<QuickOutApprovalPage> {
-  final String baseUrl = "${ApiConfig.baseUrl}/api/admin";
+  String get baseUrl => "${ApiConfig.baseUrl}/api/admin";
   bool _loading = true;
   List<dynamic> _requests = [];
 
