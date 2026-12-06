@@ -1,4 +1,4 @@
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -8,7 +8,14 @@ import 'user_dashboard.dart';
 import 'admin_dashboard.dart';
 
 class LoginSignupPage extends StatefulWidget {
-  const LoginSignupPage({super.key});
+  final XFile? initialFaceImage;
+  final Uint8List? initialFaceBytes;
+
+  const LoginSignupPage({
+    super.key,
+    this.initialFaceImage,
+    this.initialFaceBytes,
+  });
 
   @override
   State<LoginSignupPage> createState() => _LoginSignupPageState();
@@ -30,40 +37,77 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
   Uint8List? _faceBytes;
   bool _loading = false;
 
-  // Camera (user only)
-  Future<void> _captureFromCamera() async {
-    final XFile? img = await picker.pickImage(
-      source: ImageSource.camera,
-      preferredCameraDevice: CameraDevice.front,
-      maxWidth: 640,
-      maxHeight: 640,
-      imageQuality: 80,
-    );
-    if (img != null) {
-      final bytes = await img.readAsBytes();
+  @override
+  void initState() {
+    super.initState();
+    _faceImage = widget.initialFaceImage;
+    _faceBytes = widget.initialFaceBytes;
+    if (_faceImage == null) {
+      _recoverLostImage();
+    }
+  }
+
+  Future<void> _recoverLostImage() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final response = await picker.retrieveLostData();
+      if (response.isEmpty || response.file == null) return;
+      final bytes = await response.file!.readAsBytes();
       if (!mounted) return;
       setState(() {
-        _faceImage = img;
+        _faceImage = response.file;
         _faceBytes = bytes;
       });
+    } catch (_) {}
+  }
+
+  bool get _isAndroid =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  // Camera (user only)
+  Future<void> _captureFromCamera() async {
+    try {
+      final XFile? img = await picker.pickImage(
+        source: ImageSource.camera,
+        preferredCameraDevice: CameraDevice.front,
+        // Skip Android's ImageResizer (which decodes full-res bitmaps with inSampleSize=1);
+        // the Flask backend already downscales images to 640px in OpenCV.
+        maxWidth: _isAndroid ? null : 640,
+        maxHeight: _isAndroid ? null : 640,
+        imageQuality: _isAndroid ? 100 : 80,
+      );
+      if (img != null) {
+        final bytes = await img.readAsBytes();
+        if (!mounted) return;
+        setState(() {
+          _faceImage = img;
+          _faceBytes = bytes;
+        });
+      }
+    } catch (e) {
+      if (mounted) _msg("Camera error: $e");
     }
   }
 
   // Gallery (signup only)
   Future<void> _pickFromGallery() async {
-    final XFile? img = await picker.pickImage(
-      source: ImageSource.gallery,
-      maxWidth: 640,
-      maxHeight: 640,
-      imageQuality: 80,
-    );
-    if (img != null) {
-      final bytes = await img.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _faceImage = img;
-        _faceBytes = bytes;
-      });
+    try {
+      final XFile? img = await picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: _isAndroid ? null : 640,
+        maxHeight: _isAndroid ? null : 640,
+        imageQuality: _isAndroid ? 100 : 80,
+      );
+      if (img != null) {
+        final bytes = await img.readAsBytes();
+        if (!mounted) return;
+        setState(() {
+          _faceImage = img;
+          _faceBytes = bytes;
+        });
+      }
+    } catch (e) {
+      if (mounted) _msg("Gallery error: $e");
     }
   }
 
@@ -191,8 +235,9 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
               if (!_isAdmin)
                 CircleAvatar(
                   radius: 50,
-                  backgroundImage:
-                      _faceBytes != null ? MemoryImage(_faceBytes!) : null,
+                  backgroundImage: _faceBytes != null
+                      ? ResizeImage(MemoryImage(_faceBytes!), width: 240)
+                      : null,
                 ),
 
               const SizedBox(height: 12),
@@ -221,6 +266,8 @@ class _LoginSignupPageState extends State<LoginSignupPage> {
 
               TextField(
                 controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                autocorrect: false,
                 decoration: const InputDecoration(labelText: "Email"),
               ),
 

@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:carousel_slider/carousel_slider.dart';
+import 'package:image_picker/image_picker.dart';
 import 'login_signup_page.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -11,6 +13,31 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _recoverLostCameraData();
+  }
+
+  Future<void> _recoverLostCameraData() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final response = await ImagePicker().retrieveLostData();
+      if (response.isEmpty || response.file == null) return;
+      final bytes = await response.file!.readAsBytes();
+      if (!mounted) return;
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => LoginSignupPage(
+            initialFaceImage: response.file,
+            initialFaceBytes: bytes,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
 
   // ✅ Updated modern attendance-related illustrations
   final List<String> carouselImages = [

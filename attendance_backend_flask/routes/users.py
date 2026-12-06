@@ -21,7 +21,7 @@ def users():
         if request.method == "POST":
             data = request.get_json(silent=True) or {}
             name = (data.get("name") or "").strip()
-            email = (data.get("email") or "").strip()
+            email = (data.get("email") or "").strip().lower()
             password = (data.get("password") or "").strip()
             role = data.get("role", "user")
 
@@ -34,7 +34,7 @@ def users():
             cur.execute("""
                 SELECT id, name, email, role, face_embedding
                 FROM users
-                WHERE email = %s
+                WHERE LOWER(email) = LOWER(%s)
             """, (email,))
             existing = cur.fetchone()
 
@@ -102,9 +102,12 @@ def login():
     if request.method == "OPTIONS":
         return "", 200
 
-    data = request.get_json()
-    email = data["email"]
-    password = data["password"]
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip().lower()
+    password = (data.get("password") or "").strip()
+
+    if not email or not password:
+        return jsonify({"success": False, "message": "Email and password are required"}), 400
 
     conn = get_db()
     cur = conn.cursor()
@@ -113,7 +116,7 @@ def login():
         cur.execute("""
             SELECT id, name, email, role
             FROM users
-            WHERE email = %s AND password = %s
+            WHERE LOWER(email) = LOWER(%s) AND password = %s
         """, (email, password))
 
         user = cur.fetchone()
